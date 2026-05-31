@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Live Translator</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;700;800&family=DM+Mono:wght@300;400&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0a0a0f;
+    --surface: #111118;
+    --border: #1e1e2e;
+    --a-idle: #1a1a28;
+    --a-active: #0f2a1a;
+    --a-glow: #00ff88;
+    --b-idle: #1a1a28;
+    --b-active: #1a0f2a;
+    --b-glow: #aa66ff;
+    --text: #e8e8f0;
+    --muted: #4a4a6a;
+    --label: #7a7a9a;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 40px 20px;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background:
+      radial-gradient(ellipse 60% 40% at 20% 50%, rgba(0,255,136,0.04) 0%, transparent 70%),
+      radial-gradient(ellipse 60% 40% at 80% 50%, rgba(170,102,255,0.04) 0%, transparent 70%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .app {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    max-width: 900px;
+    display: flex;
+    flex-direction: column;
+    gap: 32px;
+  }
+
+  header {
+    text-align: center;
+  }
+
+  header h1 {
+    font-family: 'Syne', sans-serif;
+    font-weight: 800;
+    font-size: clamp(2rem, 5vw, 3.5rem);
+    letter-spacing: -0.02em;
+    background: linear-gradient(135deg, var(--a-glow) 0%, var(--b-glow) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  header p {
+    margin-top: 8px;
+    color: var(--muted);
+    font-size: 0.8rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  .channels {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+  }
+
+  @media (max-width: 600px) {
+    .channels { grid-template-columns: 1fr; }
+  }
+
+  .channel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .lang-label {
+    text-align: center;
+    font-family: 'Syne', sans-serif;
+    font-size: 0.75rem;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    height: 20px;
+    transition: all 0.3s ease;
+  }
+
+  .channel-a .lang-label { color: var(--a-glow); }
+  .channel-b .lang-label { color: var(--b-glow); }
+
+  .btn {
+    position: relative;
+    width: 100%;
+    padding: 28px 20px;
+    border: 1.5px solid var(--border);
+    border-radius: 16px;
+    background: var(--surface);
+    cursor: pointer;
+    font-family: 'Syne', sans-serif;
+    font-size: 1rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--label);
+    transition: all 0.25s ease;
+    overflow: hidden;
+    outline: none;
+  }
+
+  .btn::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    transition: opacity 0.25s ease;
+    border-radius: inherit;
+  }
+
+  .channel-a .btn::before { background: radial-gradient(ellipse at center, rgba(0,255,136,0.08), transparent 70%); }
+  .channel-b .btn::before { background: radial-gradient(ellipse at center, rgba(170,102,255,0.08), transparent 70%); }
+
+  .btn:hover { border-color: var(--muted); }
+  .btn:hover::before { opacity: 1; }
+
+  .channel-a .btn.active {
+    border-color: var(--a-glow);
+    background: var(--a-active);
+    color: var(--a-glow);
+    box-shadow: 0 0 30px rgba(0,255,136,0.15), inset 0 0 30px rgba(0,255,136,0.05);
+  }
+
+  .channel-b .btn.active {
+    border-color: var(--b-glow);
+    background: var(--b-active);
+    color: var(--b-glow);
+    box-shadow: 0 0 30px rgba(170,102,255,0.15), inset 0 0 30px rgba(170,102,255,0.05);
+  }
+
+  .btn.active::before { opacity: 1; }
+
+  .btn-inner {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .mic-icon {
+    font-size: 1.8rem;
+    line-height: 1;
+  }
+
+  .btn-text { font-size: 0.85rem; }
+
+  .pulse-ring {
+    position: absolute;
+    inset: -1px;
+    border-radius: 16px;
+    border: 1.5px solid transparent;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .channel-a .btn.active .pulse-ring {
+    border-color: var(--a-glow);
+    opacity: 1;
+    animation: pulseA 1.5s ease-out infinite;
+  }
+
+  .channel-b .btn.active .pulse-ring {
+    border-color: var(--b-glow);
+    opacity: 1;
+    animation: pulseB 1.5s ease-out infinite;
+  }
+
+  @keyframes pulseA {
+    0% { box-shadow: 0 0 0 0 rgba(0,255,136,0.4); opacity: 1; }
+    100% { box-shadow: 0 0 0 16px rgba(0,255,136,0); opacity: 0; }
+  }
+  @keyframes pulseB {
+    0% { box-shadow: 0 0 0 0 rgba(170,102,255,0.4); opacity: 1; }
+    100% { box-shadow: 0 0 0 16px rgba(170,102,255,0); opacity: 0; }
+  }
+
+  /* Transcript panels */
+  .panels {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+  }
+
+  @media (max-width: 600px) {
+    .panels { grid-template-columns: 1fr; }
+  }
+
+  .panel {
+    background: var(--surface);
+    border: 1.5px solid var(--border);
+    border-radius: 16px;
+    padding: 20px;
+    min-height: 200px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    transition: border-color 0.3s ease;
+  }
+
+  .channel-a .panel { border-color: rgba(0,255,136,0.15); }
+  .channel-b .panel { border-color: rgba(170,102,255,0.15); }
+
+  .panel-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.7rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  .channel-a .panel-header { color: var(--a-glow); }
+  .channel-b .panel-header { color: var(--b-glow); }
+
+  .panel-header .clear-btn {
+    background: none;
+    border: none;
+    cursor: pointer;
+    color: var(--muted);
+    font-size: 0.7rem;
+    font-family: 'DM Mono', monospace;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    padding: 2px 6px;
+    border-radius: 4px;
+    transition: color 0.2s;
+  }
+
+  .panel-header .clear-btn:hover { color: var(--text); }
+
+  .transcript-block {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    overflow-y: auto;
+    max-height: 300px;
+  }
+
+  .entry {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    animation: fadeIn 0.3s ease;
+  }
+
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .entry-original {
+    font-size: 0.75rem;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+
+  .entry-translated {
+    font-size: 0.9rem;
+    color: var(--text);
+    line-height: 1.5;
+  }
+
+  .divider {
+    height: 1px;
+    background: var(--border);
+    margin: 4px 0;
+  }
+
+  .empty-state {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    text-align: center;
+    line-height: 1.8;
+  }
+
+  .status-bar {
+    text-align: center;
+    font-size: 0.72rem;
+    color: var(--muted);
+    letter-spacing: 0.1em;
+    min-height: 20px;
+    transition: all 0.3s;
+  }
+
+  .status-bar.active-a { color: var(--a-glow); }
+  .status-bar.active-b { color: var(--b-glow); }
+
+  .thinking {
+    display: inline-flex;
+    gap: 3px;
+    align-items: center;
+  }
+
+  .thinking span {
+    width: 4px; height: 4px;
+    border-radius: 50%;
+    background: currentColor;
+    animation: dot 1.2s ease-in-out infinite;
+  }
+
+  .thinking span:nth-child(2) { animation-delay: 0.2s; }
+  .thinking span:nth-child(3) { animation-delay: 0.4s; }
+
+  @keyframes dot {
+    0%, 80%, 100% { opacity: 0.2; transform: scale(0.8); }
+    40% { opacity: 1; transform: scale(1); }
+  }
+
+  .interim-text {
+    font-size: 0.75rem;
+    color: var(--muted);
+    font-style: italic;
+    min-height: 18px;
+    opacity: 0.7;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>LIVE TRANSLATE</h1>
+    <p>Real-time speech translation — speak, and it listens</p>
+  </header>
+
+  <div class="channels">
+    <!-- Channel A -->
+    <div class="channel channel-a" id="channelA">
+      <div class="lang-label" id="labelA">— detecting language —</div>
+      <button class="btn" id="btnA" onclick="toggleChannel('A')">
+        <div class="pulse-ring"></div>
+        <div class="btn-inner">
+          <span class="mic-icon">🎙️</span>
+          <span class="btn-text" id="btnTextA">Tap to listen</span>
+        </div>
+      </button>
+    </div>
+
+    <!-- Channel B -->
+    <div class="channel channel-b" id="channelB">
+      <div class="lang-label" id="labelB">— detecting language —</div>
+      <button class="btn" id="btnB" onclick="toggleChannel('B')">
+        <div class="pulse-ring"></div>
+        <div class="btn-inner">
+          <span class="mic-icon">🎙️</span>
+          <span class="btn-text" id="btnTextB">Tap to listen</span>
+        </div>
+      </button>
+    </div>
+  </div>
+
+  <div class="status-bar" id="statusBar">Ready — tap a button to begin</div>
+
+  <div class="panels">
+    <!-- Panel A -->
+    <div class="panel channel-a">
+      <div class="panel-header">
+        <span>Channel A → English</span>
+        <button class="clear-btn" onclick="clearPanel('A')">clear</button>
+      </div>
+      <div class="transcript-block" id="transcriptA">
+        <div class="empty-state">Translations will<br>appear here</div>
+      </div>
+      <div class="interim-text" id="interimA"></div>
+    </div>
+
+    <!-- Panel B -->
+    <div class="panel channel-b">
+      <div class="panel-header">
+        <span>Channel B → English</span>
+        <button class="clear-btn" onclick="clearPanel('B')">clear</button>
+      </div>
+      <div class="transcript-block" id="transcriptB">
+        <div class="empty-state">Translations will<br>appear here</div>
+      </div>
+      <div class="interim-text" id="interimB"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const CLAUDE_API = "https://api.anthropic.com/v1/messages";
+
+let activeChannel = null;
+let recognition = null;
+let detectedLangA = null;
+let detectedLangB = null;
+let isTranslating = false;
+
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+function setStatus(msg, channel = null) {
+  const bar = document.getElementById('statusBar');
+  bar.textContent = msg;
+  bar.className = 'status-bar' + (channel ? ` active-${channel.toLowerCase()}` : '');
+}
+
+function toggleChannel(ch) {
+  if (activeChannel === ch) {
+    stopListening();
+  } else {
+    startListening(ch);
+  }
+}
+
+function startListening(ch) {
+  if (!SpeechRecognition) {
+    setStatus('❌ Speech recognition not supported in this browser');
+    return;
+  }
+
+  stopListening();
+  activeChannel = ch;
+
+  const btn = document.getElementById(`btn${ch}`);
+  const btnText = document.getElementById(`btnText${ch}`);
+  btn.classList.add('active');
+  btnText.textContent = 'Listening…';
+
+  recognition = new SpeechRecognition();
+  recognition.continuous = true;
+  recognition.interimResults = true;
+  recognition.lang = ''; // auto-detect by leaving blank (uses browser default, detects via Claude)
+
+  recognition.onresult = handleResult.bind(null, ch);
+  recognition.onerror = (e) => {
+    if (e.error !== 'aborted') {
+      setStatus(`Mic error: ${e.error}`, ch);
+    }
+  };
+  recognition.onend = () => {
+    if (activeChannel === ch) {
+      // restart if still supposed to be listening
+      try { recognition.start(); } catch(e) {}
+    }
+  };
+
+  recognition.start();
+  setStatus('● Listening on Channel ' + ch, ch);
+}
+
+function stopListening() {
+  if (recognition) {
+    try { recognition.stop(); } catch(e) {}
+    recognition = null;
+  }
+  if (activeChannel) {
+    const ch = activeChannel;
+    const btn = document.getElementById(`btn${ch}`);
+    const btnText = document.getElementById(`btnText${ch}`);
+    btn.classList.remove('active');
+    btnText.textContent = 'Tap to listen';
+    document.getElementById(`interim${ch}`).textContent = '';
+  }
+  activeChannel = null;
+  setStatus('Ready — tap a button to begin');
+}
+
+let finalBuffer = '';
+let debounceTimer = null;
+
+function handleResult(ch, event) {
+  let interim = '';
+  let newFinal = '';
+
+  for (let i = event.resultIndex; i < event.results.length; i++) {
+    const t = event.results[i][0].transcript;
+    if (event.results[i].isFinal) {
+      newFinal += t;
+    } else {
+      interim += t;
+    }
+  }
+
+  if (interim) {
+    document.getElementById(`interim${ch}`).textContent = interim;
+  }
+
+  if (newFinal.trim()) {
+    document.getElementById(`interim${ch}`).textContent = '';
+    finalBuffer += ' ' + newFinal.trim();
+
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+      const text = finalBuffer.trim();
+      finalBuffer = '';
+      if (text) translateAndShow(ch, text);
+    }, 600);
+  }
+}
+
+async function translateAndShow(ch, text) {
+  if (!text || isTranslating) return;
+  isTranslating = true;
+
+  const detectedVar = ch === 'A' ? 'detectedLangA' : 'detectedLangB';
+  const labelEl = document.getElementById(`label${ch}`);
+
+  // Show thinking indicator
+  setStatus(`Translating`, ch);
+
+  try {
+    const prompt = `You are a translation assistant. The user said: "${text}"
+
+Task:
+1. Detect the language of this text.
+2. Translate it to English.
+
+Respond ONLY with a JSON object, no markdown, no extra text:
+{"language": "<full language name>", "translation": "<english translation>", "original": "<original text>"}
+
+If it's already English, set translation equal to original and language to "English".`;
+
+    const res = await fetch(CLAUDE_API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-20250514',
+        max_tokens: 1000,
+        messages: [{ role: 'user', content: prompt }]
+      })
+    });
+
+    const data = await res.json();
+    const raw = data.content?.map(i => i.text || '').join('');
+    const clean = raw.replace(/```json|```/g, '').trim();
+    const parsed = JSON.parse(clean);
+
+    // Update language label
+    const langName = parsed.language || 'Unknown';
+    if (ch === 'A') detectedLangA = langName;
+    else detectedLangB = langName;
+    labelEl.textContent = langName;
+
+    // Add entry to transcript
+    addEntry(ch, parsed.original || text, parsed.translation || text, langName);
+    setStatus(`● Listening on Channel ${ch}`, ch);
+
+  } catch (err) {
+    console.error(err);
+    setStatus('Translation error — check console', ch);
+    addEntry(ch, text, '[translation failed]', '?');
+  } finally {
+    isTranslating = false;
+  }
+}
+
+function addEntry(ch, original, translated, lang) {
+  const block = document.getElementById(`transcript${ch}`);
+
+  // Remove empty state
+  const empty = block.querySelector('.empty-state');
+  if (empty) empty.remove();
+
+  // Add divider if not empty
+  if (block.children.length > 0) {
+    const div = document.createElement('div');
+    div.className = 'divider';
+    block.appendChild(div);
+  }
+
+  const entry = document.createElement('div');
+  entry.className = 'entry';
+  entry.innerHTML = `
+    <div class="entry-original">${escapeHtml(original)}</div>
+    <div class="entry-translated">${escapeHtml(translated)}</div>
+  `;
+  block.appendChild(entry);
+  block.scrollTop = block.scrollHeight;
+}
+
+function clearPanel(ch) {
+  const block = document.getElementById(`transcript${ch}`);
+  block.innerHTML = `<div class="empty-state">Translations will<br>appear here</div>`;
+  document.getElementById(`label${ch}`).textContent = '— detecting language —';
+  if (ch === 'A') detectedLangA = null;
+  else detectedLangB = null;
+}
+
+function escapeHtml(str) {
+  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+</script>
+</body>
+</html>
